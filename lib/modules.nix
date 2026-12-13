@@ -404,7 +404,6 @@ let
         config = checked (removeAttrs config [ "_module" ]);
         _module = checked (config._module);
         inherit (doCollect { }) graph;
-        inherit (merged) declsByName;
         inherit extendModules type class;
       };
     in
@@ -976,7 +975,7 @@ let
         // removeAttrs rawDefinitionsByName (attrNames matchedOptions);
     in
     {
-      inherit matchedOptions declsByName;
+      inherit matchedOptions;
 
       # Transforms unmatchedDefnsByName into a list of definitions
       unmatchedDefns =

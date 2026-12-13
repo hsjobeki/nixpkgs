@@ -1,13 +1,13 @@
 { lib, ... }:
 
 let
-  inherit (lib) mkField mkOption types;
+  inherit (lib) mkOption types;
 
   person = types.record {
-    fields = {
-      nixerSince = mkField { type = types.int; };
-      name = mkField { type = types.str; };
-      isCool = mkField {
+    required = {
+      nixerSince = mkOption { type = types.int; };
+      name = mkOption { type = types.str; };
+      isCool = mkOption {
         type = types.bool;
         default = "yeah";
       };

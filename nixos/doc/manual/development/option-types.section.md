@@ -272,22 +272,25 @@ Users must still be careful about how they reference these paths.
 
 ## Record and module types {#sec-option-types-submodule}
 
-Records and submodules are detailed in [Record](#section-option-types-record) and [Submodule](#section-option-types-submodule) respectively.
-While submodules provide the full power of the module system, records are usually faster to evaluate and may be preferred in many scenarios.
+Records and submodules are described in [Record](#section-option-types-record) and [Submodule](#section-option-types-submodule).
+A submodule has the full power of the module system. A record only has fields, making it faster to evaluate.
 
-`types.record` { `fields` ? {}, `freeformType` ? null }.
+`types.record` { *`required`* ? {}, *`optional`* ? {}, *`wildcardType`* ? null }
 
-:   A set of sub options, represented as fields. A field can be almost
-    any option, including record or submodule type options.
-    It has parameters:
+:   An attribute set with a fixed set of fields. Each field is declared
+    with `lib.mkOption`, and can have any type, including a record or a
+    submodule. It has parameters:
 
-    -   *`fields`* An attribute set of fields that will be merged into
-        the final value.
+    -   *`required`*: An attribute set of fields that are always present
+        in the value.
 
-    -   *`freeformType`* An option-type used to merge unknown field
-        definitions into the final value.
+    -   *`optional`*: An attribute set of fields that are present in the
+        value only when they have a definition. An optional field cannot
+        have a `default`.
 
-        If not defined, definitions for unknown fields will throw an error.
+    -   *`wildcardType`*: The type of the attributes that are not fields.
+        If it is `null`, a definition of an attribute that is not a field
+        gives an error.
 
 `types.submodule` *`o`*
 
@@ -585,39 +588,76 @@ Composed types are types that take a type as parameter. `listOf
 
 ## Record {#section-option-types-record}
 
-<!-- TODO: Add some examples!! -->
+A record is a simpler alternative to a [submodule](#section-option-types-submodule).
 
-Records are a simpler alternative to [submodules](#section-option-types-submodule).
-Rather than merging fully-fledged modules, a record consists only of "fields" and an optional `freeformType`.
+::: {.note}
+Because a record does not use the full module system, it is usually faster to evaluate than a submodule.
+:::
 
-    ::: {.note}
-    Because records are not implemented using the full module system, they can usually be evaluated significantly faster than submodules.
-    :::
+::: {#ex-option-types-record .example}
+### Declaration of a record
+
+```nix
+{ lib, ... }:
+{
+  options.person = lib.mkOption {
+    type = lib.types.record {
+      required = {
+        name = lib.mkOption { type = lib.types.str; };
+        admin = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+        };
+      };
+      optional = {
+        email = lib.mkOption { type = lib.types.str; };
+      };
+    };
+  };
+
+  config.person.name = "alice";
+  # config.person == { name = "alice"; admin = false; }
+}
+```
+:::
 
 ### Record fields {#section-option-types-record-fields}
 
-A record's fields are declared using `lib.mkField`. A field is very similar to an option.
-You can also use record or submodule type fields to implement _nested_ options.
+Declare each field with `lib.mkOption`, in `required` or in `optional`.
+A field has the attributes of an option, for example `type`, `default`, `description`, `apply` and `readOnly`.
+A field without a `type` has the type `types.raw`.
+Use a record or a submodule as the type of a field to make nested fields.
+
+The fields are shown in the documentation like the options of a submodule.
 
 ### Record optional fields {#section-option-types-record-optional-fields}
 
-Normally, options and fields will always be present in the final value. When undefined they are present as a value that **throws**.
+A required field is always present in the value. If it has no definition and no default, accessing it gives an error.
 
-Unlike normal options, record fields can be marked as `optional`. Optional fields are only present in the final value when they are defined.
-This means you can do things like `config.recordOption ? optionalField`.
+An optional field is present in the value only when a definition sets it.
+Thus you can use `config.person ? email` to know if the field is set.
+The record finds the fields that are present without evaluating the definitions, like `types.lazyAttrsOf`.
+Thus, a field can refer to another field of the same record.
+As a result, an optional field that has only `lib.mkIf false` definitions is present, and accessing it gives an error.
 
-    ::: {.note}
-    Optional fields should not define a `default`.
-    :::
+An optional field cannot have a `default`. Declare a field with a `default` in `required`.
 
-### Freeform Records {#section-option-types-record-freeform}
+### Record wildcard attributes {#section-option-types-record-freeform}
 
-Records can optionally be declared with a freeformType, which can be used to allow definitions that do not match the explicitly declared fields.
-Any definition that does not match a field will be checked against the freeformType, for example you could set `freeformType = types.anything`.
+Set `wildcardType` to accept definitions of attributes that are not fields.
+The definitions of each such attribute are merged with the `wildcardType`.
+For example, `types.record { wildcardType = types.str; }` is similar to `types.attrsOf types.str`.
 
-    ::: {.info}
-    A freeform record without fields is effectively equivialent to `types.attrsOf`.
-    :::
+Without a `wildcardType`, a definition of an attribute that is not a field gives an error.
+
+### Record type merging {#section-option-types-record-merging}
+
+When two modules declare the same option with a record type, the module system merges the two record types.
+The merged record has the fields of the two records, and the `wildcardType` of the two records merged.
+
+If the two records declare the same field, the two field declarations are merged like two declarations of the same option:
+the field types are merged, and only one of the declarations can set `default`, `example`, `description` or `apply`.
+A field cannot be required in one record and optional in the other.
 
 ## Submodule {#section-option-types-submodule}
 

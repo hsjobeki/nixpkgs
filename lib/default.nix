@@ -71,7 +71,6 @@ let
       modules = callLibs ./modules.nix;
       options = callLibs ./options.nix;
       types = callLibs ./types.nix;
-      fields = callLibs ./fields.nix;
 
       # constants
       licenses = callLibs ./licenses;

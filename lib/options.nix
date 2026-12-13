@@ -623,7 +623,7 @@ rec {
       # To find infinite recursion in NixOS option docs:
       # builtins.trace opt.loc
       [ docOption ] ++ optionals subOptionsVisible subOptions
-    ) (collect (o: isOption  o) options);
+    ) (collect isOption options);
 
   /**
     This function recursively removes all derivation attributes from

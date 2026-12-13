@@ -1,18 +1,17 @@
 { lib, ... }:
 
 let
-  inherit (lib) mkField mkOption types;
+  inherit (lib) mkOption types;
 
   person = types.record {
-    fields = {
-      nixerSince = mkField { type = types.int; };
-      name = mkField { type = types.str; };
-      age = mkField {
-        type = types.ints.unsigned;
-        optional = true;
-      };
+    required = {
+      nixerSince = mkOption { type = types.int; };
+      name = mkOption { type = types.str; };
     };
-    freeformType = types.bool;
+    optional = {
+      age = mkOption { type = types.ints.unsigned; };
+    };
+    wildcardType = types.bool;
   };
 
 in
