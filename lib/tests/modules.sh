@@ -170,45 +170,37 @@ checkConfigError() {
 
 # Records
 checkConfigOutput '^"ok"$' config.result ./records.nix
-
-
-# # record field
-# checkConfigOutput '^"Alice"$' config.people.alice.name ./declare-record.nix ./define-record-alice.nix ./define-record-bob.nix
-# checkConfigOutput '^2019$' config.people.bob.nixerSince ./declare-record.nix ./define-record-alice.nix ./define-record-bob.nix
-
-# # record field type error
-# checkConfigError 'A definition for option .people.mallory.nixerSince. is not of type .signed integer.. Definition values' config.people.mallory.nixerSince ./declare-record.nix ./define-record-mallory.nix
-# checkConfigError 'define-record-mallory.nix.: "beginning of time"' config.people.mallory.nixerSince ./declare-record.nix ./define-record-mallory.nix
-
-# # record field default
-# checkConfigOutput '^true$' config.people.bob.isCool ./declare-record.nix ./define-record-alice.nix ./define-record-bob.nix
-
-# # record field bad default definition
-# checkConfigError 'In .the default value of field people.mallory.: "yeah"' config.people.mallory.isCool ./declare-record-bad-default.nix ./define-record-mallory.nix
-# checkConfigError 'A definition for option .people.mallory.isCool. is not of type .boolean.. Definition values:' config.people.mallory.isCool ./declare-record-bad-default.nix ./define-record-mallory.nix
-
-# # record field works in presence of wildcard
-# checkConfigOutput '^2016$' config.people.alice.nixerSince ./declare-record-wildcard.nix ./define-record-alice-prefs.nix
-
-# # record wildcard field
-# checkConfigOutput '^true$' config.people.alice.mechKeyboard ./declare-record-wildcard.nix ./define-record-alice-prefs.nix
-
-# # record definition without corresponding field
-# checkConfigError 'A definition for option .people.mike. has an unknown fields' config.people.mike.age ./declare-record.nix ./define-record-mike.nix
-# # record optional field without definition
-# checkConfigError "attribute 'age' in selection path 'config.people.alice.age' not found" config.people.alice.age ./declare-record-optional-field.nix ./define-record-alice.nix
-# # record optional field with definition
-# checkConfigOutput '^27$' config.people.mike.age ./declare-record-optional-field.nix ./define-record-mike.nix
-
-#TODO:
-# - test empty definitions
-# - test nested records
-# - test nested optional records
-# - test documentation generation
-# - test freeform record declarations
-# - etc?
-
-if false; then
+# record field
+checkConfigOutput '^"Alice"$' config.people.alice.name ./declare-record.nix ./define-record-alice.nix ./define-record-bob.nix
+checkConfigOutput '^2019$' config.people.bob.nixerSince ./declare-record.nix ./define-record-alice.nix ./define-record-bob.nix
+checkConfigOutput '^true$' config.people.bob.isCool ./declare-record.nix ./define-record-alice.nix ./define-record-bob.nix
+# record field type error
+checkConfigError 'A definition for option .people.mallory.nixerSince. is not of type .signed integer.. Definition values:' config.people.mallory.nixerSince ./declare-record.nix ./define-record-mallory.nix
+checkConfigError 'define-record-mallory.nix.: "beginning of time"' config.people.mallory.nixerSince ./declare-record.nix ./define-record-mallory.nix
+checkConfigError 'A definition for option .people.alice.isCool. is not of type .boolean.. Definition values:' config.people.alice.isCool ./declare-record-bad-default.nix ./define-record-alice.nix
+checkConfigError 'declare-record-bad-default.nix.: "yeah"' config.people.alice.isCool ./declare-record-bad-default.nix ./define-record-alice.nix
+checkConfigError 'The record fields .a. are declared in .optional. and in .required.' config.value.a ./record-errors.nix '{ case = "both"; }'
+checkConfigError 'The optional record fields .a. have a .default.. Declare them in .required., or remove the .default..' config.value.a ./record-errors.nix '{ case = "optionalDefault"; }'
+checkConfigError 'The required record field .a. must be declared with .lib.mkOption..' config.value.a ./record-errors.nix '{ case = "notAnOption"; }'
+checkConfigError 'The option .value.a. is read-only, but it.s set multiple times.' config.value.a ./record-errors.nix '{ case = "readOnly"; }'
+checkConfigError 'The option .value.a. was accessed but has no value defined.' config.value.a ./record-errors.nix '{ case = "missing"; }'
+# record wildcard field
+checkConfigOutput '^2016$' config.people.alice.nixerSince ./declare-record-wildcard.nix ./define-record-alice-prefs.nix
+checkConfigOutput '^true$' config.people.alice.mechKeyboard ./declare-record-wildcard.nix ./define-record-alice-prefs.nix
+checkConfigOutput '^"open record of boolean"$' options.people.type.nestedTypes.elemType.description ./declare-record-wildcard.nix
+# record field default
+checkConfigError 'A definition for option .people.mike. is not of type .record.. TypeError: The record has no field for these definitions:' config.people.mike ./declare-record.nix ./define-record-mike.nix
+checkConfigError 'define-record-mike.nix.: 27' config.people.mike ./declare-record.nix ./define-record-mike.nix
+# record definition without corresponding field
+checkConfigOutput '^false$' config.hasAge ./declare-record-optional-field.nix ./define-record-alice.nix '({ config, lib, ... }: { options.hasAge = lib.mkOption { default = config.people.alice ? age; }; })'
+checkConfigOutput '^27$' config.people.mike.age ./declare-record-optional-field.nix ./define-record-mike.nix
+# nested (optional) records
+checkConfigOutput '^"{\\"extra\\":[{][}],\\"hasHidden\\":true,\\"hasWork\\":false,\\"home\\":{\\"city\\":\\"Utrecht\\",\\"street\\":\\"Main street\\"},\\"name\\":\\"ALICE\\",\\"nickname\\":{\\"any\\":\\"value\\"},\\"tags\\":\[\]}"$' config.result ./record-nested.nix
+# record merging
+checkConfigOutput '^"{\\"description\\":\\"open record of boolean\\",\\"nameDeclarations\\":2,\\"nameDescription\\":\\"The name of the person.\\",\\"nameType\\":\\"string\\",\\"names\\":\[\\"admin\\",\\"email\\",\\"name\\"\]}"$' config.result ./record-merge.nix
+checkConfigError 'The record fields .a. are declared as optional and as required.' config.value ./record-merge-conflict.nix
+# record documentation generation
+checkConfigOutput '^"people people.<name>.<name>._module.args .* people.<name>.<name>.enable people.<name>.age people.<name>.name"$' config.result ./record-docs.nix
 
 # Shorthand meta attribute does not duplicate the config
 checkConfigOutput '^"one two"$' config.result ./shorthand-meta.nix
@@ -909,7 +901,6 @@ checkConfigError 'The option .merged. in .*/declare-attrList-type-merge.nix. is 
 
 checkConfigOutput '"ok"' config.result ./mapAttrsOfSubmodule.nix
 
-fi
 
 cat <<EOF
 ====== module tests ======

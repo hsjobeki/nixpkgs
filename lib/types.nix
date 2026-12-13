@@ -1414,6 +1414,8 @@ rec {
         mergedOption.type;
   };
 
+  inherit (import ./types/record.nix { inherit lib; }) record;
+
   submoduleWith =
     {
       modules,

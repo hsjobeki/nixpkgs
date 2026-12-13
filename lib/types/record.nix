@@ -2,18 +2,96 @@
 
 let
   inherit (lib)
-    types
-    mapAttrs
     attrNames
-    showOption
-    mkOptionType
+    concatMapStringsSep
+    concatStringsSep
+    filterAttrs
+    intersectAttrs
     isAttrs
+    isOption
+    mapAttrs
+    mkOptionType
+    zipAttrsWith
     ;
 
-  inherit (types)
-    unspecified
+  inherit (lib.modules)
+    evalOptionValue
+    mergeDefinitions
+    ;
+
+  inherit (lib.options)
+    showDefs
+    showFiles
+    ;
+
+  inherit (lib.strings)
+    escapeNixIdentifier
+    ;
+
+  inherit (lib.types)
+    defaultFunctor
     optionDescriptionPhrase
     ;
+
+  # give the record `declarations` and `declarationPositions`
+  normalizeFields =
+    kind: fields:
+    mapAttrs (
+      name: decl:
+      let
+        pos = builtins.unsafeGetAttrPos name fields;
+        file = pos.file or "<unknown-file>";
+      in
+      if !isOption decl then
+        throw "The ${kind} record field `${escapeNixIdentifier name}' must be declared with `lib.mkOption'."
+      else
+        decl
+        // {
+          declarations = decl.declarations or [ file ];
+          declarationPositions =
+            decl.declarationPositions or [
+              (
+                if pos != null then
+                  pos
+                else
+                  {
+                    inherit file;
+                    line = null;
+                    column = null;
+                  }
+              )
+            ];
+        }
+    ) fields;
+
+  # merge two declarations for field `name`
+  mergeFieldDecls =
+    name: a: b:
+    let
+      alreadyDeclared = throw "The record field `${escapeNixIdentifier name}' in ${showFiles b.declarations} is already declared in ${showFiles a.declarations}.";
+      bothHave = k: a ? ${k} && b ? ${k};
+      typeSet =
+        if bothHave "type" then
+          let
+            mergedType = a.type.typeMerge b.type.functor;
+          in
+          if mergedType == null then alreadyDeclared else { type = mergedType; }
+        else
+          { };
+    in
+    if bothHave "default" || bothHave "example" || bothHave "description" || bothHave "apply" then
+      alreadyDeclared
+    else
+      b
+      // a
+      // typeSet
+      // {
+        declarations = a.declarations ++ b.declarations;
+        declarationPositions = a.declarationPositions ++ b.declarationPositions;
+      };
+
+  mergeFields =
+    a: b: a // b // mapAttrs (name: _: mergeFieldDecls name a.${name} b.${name}) (intersectAttrs a b);
 
   record =
     {
@@ -22,14 +100,25 @@ let
       wildcardType ? null,
     }:
     let
-      # Matches the behavior of fixupOptionType
-      # Adds types.unspecified for options that have no type
-      fixupFieldType =
-        name:
-        let
-          decl = optional.${name} or required.${name} or null;
-        in
-        if decl != null then decl // { type = decl.type or unspecified; } else null;
+      both = intersectAttrs optional required;
+      optionalWithDefault = filterAttrs (_: opt: opt ? default) optional;
+
+      fields =
+        if both != { } then
+          throw "The record fields ${showNames both} are declared in `optional' and in `required'."
+        else if optionalWithDefault != { } then
+          throw "The optional record fields ${showNames optionalWithDefault} have a `default'. Declare them in `required', or remove the `default'."
+        else
+          mapAttrs (_: decl: decl // { type = decl.type or lib.types.raw; }) (
+            normalizeFields "optional" optional // normalizeFields "required" required
+          );
+
+      showNames = names: concatMapStringsSep ", " (n: "`${escapeNixIdentifier n}'") (attrNames names);
+
+      check = {
+        __functor = _self: isAttrs;
+        isV2MergeCoherent = true;
+      };
     in
     mkOptionType {
       name = "record";
@@ -41,94 +130,121 @@ let
             optionDescriptionPhrase (class: class == "noun" || class == "composite") wildcardType
           }";
       descriptionClass = if wildcardType == null then "noun" else "composite";
-      check = isAttrs;
-      merge.v2 =
-        { loc, defs }:
-        let
-          pushPositions = map (
-            def:
-            mapAttrs (n: v: {
-              inherit (def) file;
-              value = v;
-            }) def.value
-          );
+      inherit check;
+      merge = {
+        __functor =
+          self: loc: defs:
+          (self.v2 { inherit loc defs; }).value;
+        v2 =
+          { loc, defs }:
+          let
+            # attribute definitions with record's file
+            defsByName = zipAttrsWith (_: defs: defs) (
+              map (
+                def:
+                mapAttrs (_: value: {
+                  inherit (def) file;
+                  inherit value;
+                }) def.value
+              ) defs
+            );
 
-          # Checks
-          intersection = lib.intersectAttrs optional required;
-          optionalDefault = lib.filterAttrs (_: opt: opt ? default) optional;
+            unknownDefs = removeAttrs defsByName (attrNames fields);
 
-          # Definitions + option defaults
-          allDefs =
-            defs
-            ++ (lib.mapAttrsToList (name: opt: {
-              file = (builtins.unsafeGetAttrPos name required).file or "<unknown-file>";
-              value = {
-                ${name} = lib.mkOptionDefault opt.default;
-              };
-            }) (lib.filterAttrs (n: opt: opt ? default) required));
+            # fields with no definition can have a default or gives an access error
+            fieldEvals = mapAttrs (
+              name: decl: evalOptionValue (loc ++ [ name ]) decl (defsByName.${name} or [ ])
+            ) fields;
 
-          merged = lib.zipAttrsWith (
-            name: defs:
-            let
-              # elemType = optional.${name}.type or required.${name}.type or wildcardType;
-              elemType = (fixupFieldType name).type or wildcardType;
-            in
-            lib.modules.mergeDefinitions (loc ++ [ name ]) elemType defs
-          ) (pushPositions allDefs);
-        in
-        {
-          headError =
-            if intersection != { } then
-              {
-                message = "The following attributes of '${showOption loc}' are both declared in 'optional' and in 'required': ${lib.concatStringsSep ", " (attrNames intersection)}";
-              }
-            else if optionalDefault != { } then
-              {
-                message = "The following attributes of '${showOption loc}' are declared in 'optional' cannot have a default value: ${lib.concatStringsSep ", " (attrNames optionalDefault)}";
-              }
-            else
-              null;
-          # TODO: expose fields, fieldValues and extraValues
-          valueMeta = {
-            attrs = mapAttrs (n: v: v.checkedAndMerged.valueMeta) merged;
+            wildcardEvals =
+              if wildcardType == null then
+                { }
+              else
+                mapAttrs (name: defs: mergeDefinitions (loc ++ [ name ]) wildcardType defs) unknownDefs;
+
+            # present fields are the required ones and defined optional ones
+            presentFields = filterAttrs (name: _: required ? ${name} || defsByName ? ${name}) fieldEvals;
+          in
+          {
+            headError =
+              let
+                invalidDefs = builtins.filter (def: !isAttrs def.value) defs;
+              in
+              if invalidDefs != [ ] then
+                { message = "Definition values: ${showDefs invalidDefs}"; }
+              else if wildcardType == null && unknownDefs != { } then
+                {
+                  message = "The record has no field for these definitions:${
+                    concatStringsSep "" (
+                      lib.mapAttrsToList (
+                        name: defs:
+                        "\n- `${escapeNixIdentifier name}':${lib.replaceStrings [ "\n" ] [ "\n  " ] (showDefs defs)}"
+                      ) unknownDefs
+                    )
+                  }";
+                }
+              else
+                null;
+            value = mapAttrs (_: v: v.value) presentFields // mapAttrs (_: v: v.mergedValue) wildcardEvals;
+            valueMeta.attrs =
+              mapAttrs (_: v: v.valueMeta) presentFields
+              // mapAttrs (_: v: v.checkedAndMerged.valueMeta) wildcardEvals;
           };
-          value = mapAttrs (
-            name: v:
-            let
-              elemType = (fixupFieldType name).type or wildcardType;
-            in
-            if required ? ${name} then
-              # Non-optional, lazy ?
-              v.mergedValue
-            else
-              # Optional, lazy
-              v.optionalValue.value or elemType.emptyValue.value or v.mergedValue
-          ) merged;
-        };
+      };
       nestedTypes = lib.optionalAttrs (wildcardType != null) {
         inherit wildcardType;
       };
       getSubOptions =
         prefix:
-        # Since this type doesn't support type merging, we can safely use the original attrs to display documentation.
-        lib.mapAttrs (
-          name: opt:
-          (
-            opt
-            // {
-              loc = prefix ++ [ name ];
-              inherit name;
-              declarations = [
-                (builtins.unsafeGetAttrPos name optional).file or (builtins.unsafeGetAttrPos name required).file
-                  or "<unknown-file>"
-              ];
-            }
-          )
-        ) (mapAttrs (n: o: fixupFieldType n) (optional // required));
+        # wildcards get documented as `<name>`
+        lib.optionalAttrs (wildcardType != null) {
+          "<name>" = wildcardType.getSubOptions (prefix ++ [ "<name>" ]);
+        }
+        // mapAttrs (
+          name: decl:
+          decl
+          // {
+            loc = prefix ++ [ name ];
+          }
+        ) fields;
+      functor = defaultFunctor "record" // {
+        type = record;
+        payload = {
+          inherit optional required wildcardType;
+        };
+        binOp =
+          a: b:
+          let
+            conflicts = intersectAttrs a.optional b.required // intersectAttrs a.required b.optional;
+          in
+          if conflicts != { } then
+            throw "The record fields ${showNames conflicts} are declared as optional and as required."
+          else
+            {
+              optional = mergeFields (normalizeFields "optional" a.optional) (
+                normalizeFields "optional" b.optional
+              );
+              required = mergeFields (normalizeFields "required" a.required) (
+                normalizeFields "required" b.required
+              );
+              wildcardType =
+                if a.wildcardType == null then
+                  b.wildcardType
+                else if b.wildcardType == null then
+                  a.wildcardType
+                else
+                  let
+                    merged = a.wildcardType.typeMerge b.wildcardType.functor;
+                  in
+                  if merged == null then
+                    throw "The `wildcardType' values of a record, `${a.wildcardType.description}' and `${b.wildcardType.description}', cannot be merged."
+                  else
+                    merged;
+            };
+      };
     };
 
 in
-# public
 {
   inherit record;
 }

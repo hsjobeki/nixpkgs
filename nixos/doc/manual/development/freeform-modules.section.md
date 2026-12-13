@@ -1,7 +1,5 @@
 # Freeform modules {#sec-freeform-modules}
 
-<!-- TODO: Consider re-writing this doc to favor `types.record` over `types.submodule` -->
-
 Freeform modules allow you to define values for option paths that have
 not been declared explicitly. This can be used to add attribute-specific
 types to what would otherwise have to be `attrsOf` options in order to
@@ -14,43 +12,7 @@ into the resulting `config` set. Since this feature nullifies name
 checking for entire option trees, it is only recommended for use in
 submodules.
 
-<!-- TODO: Link to more details on the record and submodule types -->
-
-A similar result can be achieved with `types.record` with a `wildcardType`. Whereas `submodule` is designed to host logic inside of it, `record` is just a data container, and that lets it implement optional fields.
-
-Freeform records are used by simply passing `freeformType = types.anything`
-to a record type definition.
-
-::: {#ex-freeform-record .example}
-### Freeform record
-
-Most freeform submodules can also be represented as freeform records.
-
-The following example is equivalent to the first submodule example:
-
-```nix
-{ lib, config, ... }:
-{
-
-  options.settings = lib.mkOption {
-    type = lib.types.record {
-
-      freeformType = lib.types.str;
-
-      # We want this attribute to be checked for the correct type
-      fields = {
-        port = lib.mkField {
-          type = lib.types.port;
-          default = 8080;
-          # We could also set `optional = true` instead of setting a default:
-          # optional = true;
-        };
-      };
-    };
-  };
-}
-```
-
+::: {#ex-freeform-module .example}
 ### Freeform submodule
 
 The following shows a submodule assigning a freeform type that allows
@@ -114,4 +76,31 @@ without infinite recursion:
 To prevent this, declare options for all attributes that need to depend
 on others. For above example this means to declare `logLevel` to be an
 option.
+:::
+
+A [record](#section-option-types-record) with a `wildcardType` gives a similar result.
+A submodule can contain logic, for example `config` definitions that depend on other options.
+A record only merges data, but it can have optional fields.
+
+::: {#ex-freeform-record .example}
+### Freeform record
+
+The following record accepts the same definitions as the submodule in [Example: Freeform submodule](#ex-freeform-module):
+
+```nix
+{ lib, ... }:
+{
+  options.settings = lib.mkOption {
+    type = lib.types.record {
+      wildcardType = lib.types.str;
+
+      # We want this attribute to be checked for the correct type
+      required.port = lib.mkOption {
+        type = lib.types.port;
+        default = 8080;
+      };
+    };
+  };
+}
+```
 :::

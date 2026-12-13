@@ -38,7 +38,7 @@ in
     required_seed = "bar";
     optional_seed = "bar";
     # Test recursive references
-    rfoo = "error"; # Is readOnly
+
     rbar = (config.expr.obar + "!"); # required -> optional
     obar = (config.expr.ofoo + "!"); # optional -> optional
     ofoo = (config.expr.required_seed + "!"); # optional -> required
